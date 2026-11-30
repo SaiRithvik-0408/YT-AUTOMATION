@@ -78,12 +78,13 @@ def upload_and_schedule(
     channel_cfg: dict[str, Any],
     video_path: Path,
     episode_data: dict[str, Any],
+    publish_at_utc: str | None = None,
 ) -> tuple[str, str]:
     """Upload a video to the channel's YouTube account and schedule it via publishAt."""
     creds = authenticate_channel(channel_cfg, interactive=False)
     youtube = build("youtube", "v3", credentials=creds)
 
-    publish_at = compute_publish_at_utc(channel_cfg["publish_schedule"])
+    publish_at = publish_at_utc or compute_publish_at_utc(channel_cfg["publish_schedule"])
     body = {
         "snippet": {
             "title": episode_data["youtube_title"][:100],

@@ -31,10 +31,14 @@ CHANNELS_HEADERS = [
     "publish_minute",
     "days_offset",
     "token_file",
+    "watermark_text",
+    "last_generated_at",
+    "last_uploaded_at",
 ]
 
 HISTORY_HEADERS = [
-    "timestamp",
+    "generated_at",
+    "uploaded_at",
     "channel_id",
     "series_title",
     "part_number",
@@ -69,6 +73,9 @@ DEFAULT_ROWS = [
         0,
         0,
         "tokens/gym.json",
+        "GYM BRO",
+        "",
+        "",
     ],
     [
         "anime",
@@ -92,6 +99,9 @@ DEFAULT_ROWS = [
         0,
         0,
         "tokens/anime.json",
+        "ANIME BRO",
+        "",
+        "",
     ],
     [
         "spiritual",
@@ -115,6 +125,9 @@ DEFAULT_ROWS = [
         0,
         1,
         "tokens/spiritual.json",
+        "SPIRITUAL BRO",
+        "",
+        "",
     ],
     [
         "news",
@@ -138,6 +151,9 @@ DEFAULT_ROWS = [
         0,
         0,
         "tokens/news.json",
+        "NEWS BRO",
+        "",
+        "",
     ],
 ]
 
@@ -228,13 +244,16 @@ def load_channels_from_excel(path: Path = EXCEL_PATH) -> list[dict[str, Any]]:
                     "days_offset": int(row.get("days_offset") or 0),
                 },
                 "token_file": str(row.get("token_file") or f"tokens/{row['id']}.json").strip(),
+                "watermark_text": str(row.get("watermark_text") or f"{str(row['id']).upper()} BRO").strip(),
+                "last_generated_at": str(row.get("last_generated_at") or "").strip(),
+                "last_uploaded_at": str(row.get("last_uploaded_at") or "").strip(),
             }
         )
     return channels
 
 
 def append_history_row(result: dict[str, Any], path: Path = EXCEL_PATH) -> None:
-    """Append a run log entry to the Series_History sheet in channels.xlsx."""
+    """Append a run log entry to Series_History and update last_generated_at/last_uploaded_at."""
     if not path.exists():
         create_default_excel(path)
     wb = load_workbook(path)
@@ -244,9 +263,14 @@ def append_history_row(result: dict[str, Any], path: Path = EXCEL_PATH) -> None:
     else:
         hist = wb["Series_History"]
 
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    generated_at = result.get("generated_at") or now_str
+    uploaded_at = result.get("uploaded_at") or (now_str if result.get("video_id") else "")
+
     hist.append(
         [
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            generated_at,
+            uploaded_at,
             result.get("channel_id"),
             result.get("series_title"),
             result.get("part_number"),
@@ -258,4 +282,21 @@ def append_history_row(result: dict[str, Any], path: Path = EXCEL_PATH) -> None:
             result.get("status", "ok"),
         ]
     )
+
+    # Also update last_generated_at and last_uploaded_at on the Channels sheet
+    if "Channels" in wb.sheetnames and result.get("channel_id"):
+        ws = wb["Channels"]
+        headers = [str(c.value).strip() if c.value else "" for c in ws[1]]
+        if "last_generated_at" in headers and "last_uploaded_at" in headers:
+            gen_col = headers.index("last_generated_at") + 1
+            up_col = headers.index("last_uploaded_at") + 1
+            cid = str(result["channel_id"]).strip()
+            for r_idx in range(2, ws.max_row + 1):
+                if str(ws.cell(r_idx, 1).value or "").strip() == cid:
+                    if generated_at:
+                        ws.cell(r_idx, gen_col).value = generated_at
+                    if uploaded_at:
+                        ws.cell(r_idx, up_col).value = uploaded_at
+                    break
+
     wb.save(path)

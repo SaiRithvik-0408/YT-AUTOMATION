@@ -15,6 +15,7 @@ from PIL import Image
 from src.local_video_builder import (
     THEMES,
     build_local_scene_image,
+    build_watermark_png,
     composite_overlay_on_photo,
 )
 from src.tts_captions import get_media_duration
@@ -474,11 +475,15 @@ def render_short_video(
 
     final_video = work_dir / f"{channel_cfg['id']}_part_{episode_data['part_number']}.mp4"
     wave_hex = THEMES.get(channel_cfg.get("id", "gym"), THEMES["gym"])["wave_hex"]
-    # Overlay a live voice-synced audio waveform, burn ASS captions, and mux voiceover audio
+    wm_text = channel_cfg.get("watermark_text") or f"{channel_cfg.get('id', 'yt').upper()} BRO"
+    wm_path = build_watermark_png(wm_text, work_dir / "watermark.png")
+
+    # Overlay voice-synced waveform, channel watermark badge, burn ASS captions, and mux voiceover audio
     filter_complex = (
         f"[1:a]showwaves=s=960x160:mode=cline:rate={FPS}:colors={wave_hex}[waves];"
         f"[0:v][waves]overlay=(W-w)/2:1180[with_wave];"
-        f"[with_wave]subtitles={ass_path.name}[vout]"
+        f"[with_wave][2:v]overlay=(W-w)/2:1760[with_wm];"
+        f"[with_wm]subtitles={ass_path.name}[vout]"
     )
     subprocess.run(
         [
@@ -488,6 +493,8 @@ def render_short_video(
             merged_video.name,
             "-i",
             audio_path.name,
+            "-i",
+            wm_path.name,
             "-filter_complex",
             filter_complex,
             "-map",

@@ -49,6 +49,8 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageF
     candidates = [
         r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
         r"C:\Windows\Fonts\segoeui.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     ]
     for path in candidates:
         if Path(path).exists():
@@ -57,6 +59,23 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageF
             except Exception:
                 pass
     return ImageFont.load_default()
+
+
+def build_watermark_png(text: str, out_path: Path) -> Path:
+    """Create a sleek semi-transparent watermark badge PNG for FFmpeg overlay."""
+    font = _load_font(32, bold=True)
+    dummy = Image.new("RGBA", (10, 10))
+    d = ImageDraw.Draw(dummy)
+    bbox = d.textbbox((0, 0), text, font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    pad_x, pad_y = 26, 14
+    w, h = tw + pad_x * 2, th + pad_y * 2
+    badge = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bdraw = ImageDraw.Draw(badge)
+    bdraw.rounded_rectangle([0, 0, w - 1, h - 1], radius=16, fill=(0, 0, 0, 130), outline=(255, 255, 255, 110), width=2)
+    bdraw.text((pad_x, pad_y - 2), text, fill=(255, 255, 255, 215), font=font)
+    badge.save(out_path)
+    return out_path
 
 
 def _wrap_text(text: str, font: ImageFont.ImageFont, max_width: int, draw: ImageDraw.ImageDraw) -> list[str]:
