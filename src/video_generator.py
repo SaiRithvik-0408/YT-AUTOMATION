@@ -100,36 +100,38 @@ def _try_free_relevant_image(
     raw_prompt = str(scene.get("visual_prompt", "")).replace("realistic", "").strip()
     focus = str(scene.get("caption_focus", "")).strip()
     # Combine scene-specific keywords with niche so every scene gets a unique realistic photo
-    query = f"{raw_prompt[:45]} {focus[:25]}".strip() or niche_keywords.get(cid, cid)
+    niche_fallback = niche_keywords.get(cid, cid)
+    query = f"{raw_prompt[:45]} {focus[:25]}".strip() or niche_fallback
     headers = {"User-Agent": "YT-Automation/1.0 (https://github.com/SaiRithvik-0408/YT-AUTOMATION)"}
     seen = used_urls if used_urls is not None else set()
 
-    # 1. Try Openverse (filter for real photographs where available)
-    try:
-        r = requests.get(
-            "https://api.openverse.org/v1/images/",
-            params={"q": query, "category": "photograph", "page_size": 15},
-            headers=headers,
-            timeout=12,
-        )
-        if r.status_code == 200:
-            results = r.json().get("results", [])
-            for offset in range(len(results)):
-                pick = results[(scene_idx + offset) % len(results)]
-                img_url = pick.get("url")
-                if not img_url or img_url in seen:
-                    continue
-                try:
-                    img_resp = requests.get(img_url, headers=headers, timeout=15)
-                    if img_resp.status_code == 200 and len(img_resp.content) > 8000:
-                        photo = Image.open(BytesIO(img_resp.content))
-                        composite_overlay_on_photo(photo, channel_cfg, episode_data, scene, out_path)
-                        seen.add(img_url)
-                        return True
-                except Exception:
-                    continue
-    except Exception as exc:
-        print(f"[Openverse fallback] {exc}")
+    # 1. Try Openverse (first with specific scene query, then broad niche fallback)
+    for ov_query in dict.fromkeys([query, niche_fallback]):
+        try:
+            r = requests.get(
+                "https://api.openverse.org/v1/images/",
+                params={"q": ov_query, "category": "photograph", "page_size": 15},
+                headers=headers,
+                timeout=12,
+            )
+            if r.status_code == 200:
+                results = r.json().get("results", [])
+                for offset in range(len(results)):
+                    pick = results[(scene_idx + offset) % len(results)]
+                    img_url = pick.get("url")
+                    if not img_url or img_url in seen:
+                        continue
+                    try:
+                        img_resp = requests.get(img_url, headers=headers, timeout=15)
+                        if img_resp.status_code == 200 and len(img_resp.content) > 8000:
+                            photo = Image.open(BytesIO(img_resp.content))
+                            composite_overlay_on_photo(photo, channel_cfg, episode_data, scene, out_path)
+                            seen.add(img_url)
+                            return True
+                    except Exception:
+                        continue
+        except Exception as exc:
+            print(f"[Openverse fallback] {exc}")
 
     # 2. Try Wikimedia Commons
     try:
@@ -171,8 +173,56 @@ def _try_free_relevant_image(
     return False
 
 
+def _ensure_gameplay_clips() -> None:
+    """Auto-download a free public-domain gameplay clip from Archive.org if folder is empty."""
+    GAMEPLAY_DIR.mkdir(parents=True, exist_ok=True)
+    existing = []
+    for ext in ("*.mp4", "*.mov", "*.mkv", "*.webm"):
+        existing.extend(GAMEPLAY_DIR.glob(ext))
+    if existing:
+        return
+
+    headers = {"User-Agent": "YT-Automation/1.0"}
+    try:
+        search = requests.get(
+            "https://archive.org/advancedsearch.php",
+            params={
+                "q": "mediatype:movies AND (minecraft OR parkour OR gameplay) AND format:MPEG4",
+                "fl[]": "identifier",
+                "rows": 8,
+                "output": "json",
+            },
+            headers=headers,
+            timeout=15,
+        )
+        search.raise_for_status()
+        docs = search.json().get("response", {}).get("docs", [])
+        for doc in docs:
+            ident = doc.get("identifier")
+            if not ident:
+                continue
+            meta = requests.get(f"https://archive.org/metadata/{ident}", headers=headers, timeout=15).json()
+            for f in meta.get("files", []):
+                name = str(f.get("name", ""))
+                size = int(f.get("size") or 0)
+                if name.lower().endswith(".mp4") and 1_000_000 <= size <= 45_000_000:
+                    dl_url = f"https://archive.org/download/{ident}/{name}"
+                    out_file = GAMEPLAY_DIR / f"{ident}.mp4"
+                    print(f"[Gameplay] Downloading free gameplay clip: {dl_url}")
+                    with requests.get(dl_url, headers=headers, stream=True, timeout=60) as r:
+                        r.raise_for_status()
+                        with out_file.open("wb") as fp:
+                            for chunk in r.iter_content(chunk_size=65536):
+                                if chunk:
+                                    fp.write(chunk)
+                    return
+    except Exception as exc:
+        print(f"[Gameplay auto-fetch] {exc}")
+
+
 def _try_random_gameplay_clip(channel_id: str, out_path: Path, duration: float) -> bool:
     """Pick a random gameplay video from backgrounds/gameplay/ (or channel folder)."""
+    _ensure_gameplay_clips()
     candidates: list[Path] = []
     for folder in [ROOT_DIR / "backgrounds" / channel_id, GAMEPLAY_DIR]:
         if folder.exists():
