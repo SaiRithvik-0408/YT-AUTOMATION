@@ -46,10 +46,10 @@ jobs:
             printf '%s' "$YOUTUBE_CLIENT_SECRETS_JSON" > client_secrets.json
           fi
           mkdir -p tokens
-          [ -n "$YOUTUBE_TOKEN_GYM" ] && printf '%s' "$YOUTUBE_TOKEN_GYM" > tokens/gym.json
-          [ -n "$YOUTUBE_TOKEN_ANIME" ] && printf '%s' "$YOUTUBE_TOKEN_ANIME" > tokens/anime.json
-          [ -n "$YOUTUBE_TOKEN_SPIRITUAL" ] && printf '%s' "$YOUTUBE_TOKEN_SPIRITUAL" > tokens/spiritual.json
-          [ -n "$YOUTUBE_TOKEN_NEWS" ] && printf '%s' "$YOUTUBE_TOKEN_NEWS" > tokens/news.json
+          if [ -n "$YOUTUBE_TOKEN_GYM" ]; then printf '%s' "$YOUTUBE_TOKEN_GYM" > tokens/gym.json; fi
+          if [ -n "$YOUTUBE_TOKEN_ANIME" ]; then printf '%s' "$YOUTUBE_TOKEN_ANIME" > tokens/anime.json; fi
+          if [ -n "$YOUTUBE_TOKEN_SPIRITUAL" ]; then printf '%s' "$YOUTUBE_TOKEN_SPIRITUAL" > tokens/spiritual.json; fi
+          if [ -n "$YOUTUBE_TOKEN_NEWS" ]; then printf '%s' "$YOUTUBE_TOKEN_NEWS" > tokens/news.json; fi
 
       - name: Run pipeline
         run: |

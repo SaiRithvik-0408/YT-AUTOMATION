@@ -44,8 +44,8 @@ jobs:
         run: |
           printf '%s' "$YOUTUBE_CLIENT_SECRETS_JSON" > client_secrets.json
           mkdir -p tokens
-          [ -n "$YOUTUBE_TOKEN_GYM" ] && printf '%s' "$YOUTUBE_TOKEN_GYM" > tokens/gym.json
-          [ -n "$YOUTUBE_TOKEN_ANIME" ] && printf '%s' "$YOUTUBE_TOKEN_ANIME" > tokens/anime.json
+          if [ -n "$YOUTUBE_TOKEN_GYM" ]; then printf '%s' "$YOUTUBE_TOKEN_GYM" > tokens/gym.json; fi
+          if [ -n "$YOUTUBE_TOKEN_ANIME" ]; then printf '%s' "$YOUTUBE_TOKEN_ANIME" > tokens/anime.json; fi
       - name: Download source video
         run: curl -L "${{ github.event.inputs.video_url }}" -o source_video.mp4
       - name: Split, watermark, and schedule long + Shorts
