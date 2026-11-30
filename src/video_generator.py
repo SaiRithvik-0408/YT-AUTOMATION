@@ -34,7 +34,10 @@ def _find_bg_music(channel_id: str) -> Path | None:
             cand = MUSIC_DIR / f"{stem}{ext}"
             if cand.exists():
                 return cand
-    return None
+    all_tracks: list[Path] = []
+    for ext in ("*.mp3", "*.wav", "*.m4a"):
+        all_tracks.extend(MUSIC_DIR.glob(ext))
+    return random.choice(all_tracks) if all_tracks else None
 
 
 WIDTH = 1080
@@ -230,13 +233,18 @@ def _ensure_gameplay_clips() -> None:
 
 
 def _try_random_gameplay_clip(channel_id: str, out_path: Path, duration: float) -> bool:
-    """Pick a random gameplay video from backgrounds/gameplay/ (or channel folder)."""
-    _ensure_gameplay_clips()
+    """Pick a random gameplay video from backgrounds/gameplay/clips (or channel/root folder)."""
     candidates: list[Path] = []
-    for folder in [ROOT_DIR / "backgrounds" / channel_id, GAMEPLAY_DIR]:
+    clips_dir = GAMEPLAY_DIR / "clips"
+    for folder in [ROOT_DIR / "backgrounds" / channel_id, clips_dir]:
         if folder.exists():
             for ext in ("*.mp4", "*.mov", "*.mkv", "*.webm"):
                 candidates.extend(folder.glob(ext))
+    if not candidates:
+        _ensure_gameplay_clips()
+        if GAMEPLAY_DIR.exists():
+            for ext in ("*.mp4", "*.mov", "*.mkv", "*.webm"):
+                candidates.extend(GAMEPLAY_DIR.glob(ext))
     if not candidates:
         return False
 

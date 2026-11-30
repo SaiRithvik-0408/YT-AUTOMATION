@@ -7,7 +7,9 @@ uploads/
 state/
 __pycache__/
 *.pyc
+*.apk
 backgrounds/gameplay/*.mp4
 backgrounds/gameplay/*.mov
 backgrounds/gameplay/*.mkv
 backgrounds/gameplay/*.webm
+!backgrounds/gameplay/clips/*.mp4
