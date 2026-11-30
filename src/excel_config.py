@@ -95,7 +95,7 @@ DEFAULT_ROWS = [
     ],
     [
         "spiritual",
-        True,
+        False,
         True,
         "Inner Stillness",
         "Ancient wisdom, mindfulness parables, Stoic and Eastern philosophy told as master-student dialogues",
@@ -118,7 +118,7 @@ DEFAULT_ROWS = [
     ],
     [
         "news",
-        True,
+        False,
         True,
         "Daily Pulse",
         "Developing global tech, AI, and world news explained as a connected multi-day story arc",
