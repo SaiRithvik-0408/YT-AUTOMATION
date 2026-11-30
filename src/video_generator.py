@@ -1,0 +1,243 @@
+import os
+import subprocess
+import time
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import imageio_ffmpeg
+from google import genai
+from google.genai import types
+from PIL import Image, ImageDraw, ImageFont
+
+
+WIDTH = 1080
+HEIGHT = 1920
+FPS = 30
+
+
+def _create_fallback_image(prompt: str, title: str, scene_idx: int, out_path: Path) -> None:
+    """Create a clean 9:16 stylized gradient frame for dry-runs or offline fallback."""
+    palettes = [
+        ((18, 18, 36), (72, 32, 110)),
+        ((15, 32, 39), (44, 83, 100)),
+        ((40, 16, 24), (115, 40, 55)),
+        ((20, 35, 25), (50, 95, 65)),
+    ]
+    c1, c2 = palettes[scene_idx % len(palettes)]
+    img = Image.new("RGB", (WIDTH, HEIGHT), c1)
+    draw = ImageDraw.Draw(img)
+    for y in range(HEIGHT):
+        t = y / HEIGHT
+        r = int(c1[0] * (1 - t) + c2[0] * t)
+        g = int(c1[1] * (1 - t) + c2[1] * t)
+        b = int(c1[2] * (1 - t) + c2[2] * t)
+        draw.line([(0, y), (WIDTH, y)], fill=(r, g, b))
+
+    font = ImageFont.load_default()
+    draw.text((80, 180), f"{title} | Scene {scene_idx + 1}", fill=(255, 255, 255), font=font)
+    draw.text((80, 240), prompt[:90], fill=(220, 220, 220), font=font)
+    img.save(out_path)
+
+
+def _image_to_ken_burns_clip(image_path: Path, duration: float, clip_path: Path) -> None:
+    """Animate a still 9:16 image into a smooth zoom-in MP4 clip via FFmpeg."""
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    frames = max(30, int(duration * FPS))
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-loop",
+        "1",
+        "-i",
+        str(image_path),
+        "-vf",
+        (
+            f"scale=1200:-1,"
+            f"zoompan=z='min(zoom+0.0008,1.15)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={WIDTH}x{HEIGHT}:fps={FPS},"
+            f"setsar=1"
+        ),
+        "-t",
+        f"{duration:.2f}",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(clip_path),
+    ]
+    subprocess.run(cmd, check=True, capture_output=True)
+
+
+def _try_veo_clip(client: genai.Client, prompt: str, out_path: Path) -> bool:
+    """Attempt to generate a 9:16 video clip using Gemini Veo."""
+    veo_model = os.getenv("GEMINI_VEO_MODEL", "veo-2.0-generate-001")
+    try:
+        operation = client.models.generate_videos(
+            model=veo_model,
+            prompt=prompt,
+            config=types.GenerateVideosConfig(
+                aspect_ratio="9:16",
+                number_of_videos=1,
+            ),
+        )
+        deadline = time.time() + 240
+        while not operation.done and time.time() < deadline:
+            time.sleep(10)
+            operation = client.operations.get(operation)
+
+        if operation.done and operation.response and operation.response.generated_videos:
+            video = operation.response.generated_videos[0]
+            client.files.download(file=video.video)
+            video.video.save(str(out_path))
+            return True
+    except Exception as exc:
+        print(f"[Veo fallback] Could not generate video via Veo ({exc}); trying Imagen...")
+    return False
+
+
+def _try_imagen_image(client: genai.Client, prompt: str, out_path: Path) -> bool:
+    """Attempt to generate a 9:16 image using Gemini Imagen."""
+    imagen_model = os.getenv("GEMINI_IMAGEN_MODEL", "imagen-3.0-generate-002")
+    try:
+        result = client.models.generate_images(
+            model=imagen_model,
+            prompt=prompt,
+            config=types.GenerateImagesConfig(
+                number_of_images=1,
+                aspect_ratio="9:16",
+                output_mime_type="image/png",
+            ),
+        )
+        if result.generated_images:
+            img_bytes = result.generated_images[0].image.image_bytes
+            Image.open(BytesIO(img_bytes)).resize((WIDTH, HEIGHT)).save(out_path)
+            return True
+    except Exception as exc:
+        print(f"[Imagen fallback] Could not generate image via Imagen ({exc}); using stylized frame...")
+    return False
+
+
+def render_short_video(
+    channel_cfg: dict[str, Any],
+    episode_data: dict[str, Any],
+    audio_path: Path,
+    ass_path: Path,
+    total_duration: float,
+    work_dir: Path,
+    dry_run: bool = False,
+) -> Path:
+    """Generate scene visuals, concatenate, add voiceover, and burn in captions."""
+    scenes = episode_data["scenes"]
+    # Keep Shorts between 45s and 59s (YouTube Shorts must be <= 60s)
+    target_duration = min(59.0, max(45.0, total_duration))
+    per_scene_dur = max(3.0, target_duration / max(1, len(scenes)))
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+
+    client = None
+    if not dry_run:
+        api_key = os.getenv("GEMINI_API_KEY")
+        if api_key:
+            client = genai.Client(api_key=api_key)
+
+    clip_paths: list[Path] = []
+    for idx, scene in enumerate(scenes):
+        prompt = scene["visual_prompt"]
+        raw_clip = work_dir / f"scene_{idx}_raw.mp4"
+        norm_clip = work_dir / f"scene_{idx}.mp4"
+        img_path = work_dir / f"scene_{idx}.png"
+
+        generated_video = False
+        if client is not None:
+            generated_video = _try_veo_clip(client, prompt, raw_clip)
+
+        if generated_video:
+            # Normalize Veo clip to 1080x1920 @ 30fps and exact scene duration
+            subprocess.run(
+                [
+                    ffmpeg_exe,
+                    "-y",
+                    "-stream_loop",
+                    "-1",
+                    "-i",
+                    str(raw_clip),
+                    "-t",
+                    f"{per_scene_dur:.2f}",
+                    "-vf",
+                    f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},fps={FPS},setsar=1",
+                    "-an",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(norm_clip),
+                ],
+                check=True,
+                capture_output=True,
+            )
+        else:
+            if client is None or not _try_imagen_image(client, prompt, img_path):
+                _create_fallback_image(prompt, channel_cfg["channel_name"], idx, img_path)
+            _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
+
+        clip_paths.append(norm_clip)
+
+    concat_list = work_dir / "concat.txt"
+    concat_list.write_text(
+        "\n".join(f"file '{p.name}'" for p in clip_paths),
+        encoding="utf-8",
+    )
+
+    merged_video = work_dir / "merged_visuals.mp4"
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            concat_list.name,
+            "-c",
+            "copy",
+            merged_video.name,
+        ],
+        cwd=work_dir,
+        check=True,
+        capture_output=True,
+    )
+
+    final_video = work_dir / f"{channel_cfg['id']}_part_{episode_data['part_number']}.mp4"
+    # Burn ASS captions and mux voiceover audio (using relative filenames in work_dir)
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            merged_video.name,
+            "-i",
+            audio_path.name,
+            "-vf",
+            f"subtitles={ass_path.name}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-af",
+            "apad",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-t",
+            f"{target_duration:.2f}",
+            final_video.name,
+        ],
+        cwd=work_dir,
+        check=True,
+        capture_output=True,
+    )
+
+    return final_video

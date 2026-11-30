@@ -1,0 +1,108 @@
+{
+  "channels": [
+    {
+      "id": "gym",
+      "enabled": true,
+      "channel_name": "Iron & Discipline",
+      "niche": "Gym, hypertrophy science, mental toughness, and multi-part athlete transformation stories",
+      "language": "en-US",
+      "voice": "en-US-AndrewNeural",
+      "visual_style": "dark moody cinematic gym lighting, intense workout atmosphere, high contrast, 9:16 vertical, photorealistic",
+      "caption_style": {
+        "font_size": 64,
+        "text_color": "#FFFFFF",
+        "highlight_color": "#FF4500",
+        "stroke_color": "#000000"
+      },
+      "series_config": {
+        "episodes_per_series": 5,
+        "tone": "intense, motivating, disciplined, punchy short-form storytelling"
+      },
+      "publish_schedule": {
+        "timezone": "Asia/Kolkata",
+        "publish_hour": 18,
+        "publish_minute": 0,
+        "days_offset": 0
+      },
+      "token_file": "tokens/gym.json"
+    },
+    {
+      "id": "anime",
+      "enabled": true,
+      "channel_name": "Shinobi Lore",
+      "niche": "Original serialized dark-fantasy anime stories, character arcs, and epic cliffhanger episodes",
+      "language": "en-US",
+      "voice": "en-US-SteffanNeural",
+      "visual_style": "high-budget Japanese anime illustration, dramatic cel-shading, glowing aura effects, dynamic camera angle, 9:16 vertical",
+      "caption_style": {
+        "font_size": 64,
+        "text_color": "#FFFFFF",
+        "highlight_color": "#00E5FF",
+        "stroke_color": "#000000"
+      },
+      "series_config": {
+        "episodes_per_series": 7,
+        "tone": "dramatic, suspenseful, cinematic anime narrator with strong episode cliffhangers"
+      },
+      "publish_schedule": {
+        "timezone": "Asia/Kolkata",
+        "publish_hour": 19,
+        "publish_minute": 0,
+        "days_offset": 0
+      },
+      "token_file": "tokens/anime.json"
+    },
+    {
+      "id": "spiritual",
+      "enabled": true,
+      "channel_name": "Inner Stillness",
+      "niche": "Ancient wisdom, mindfulness parables, Stoic and Eastern philosophy told as multi-part journeys",
+      "language": "en-US",
+      "voice": "en-US-AvaNeural",
+      "visual_style": "serene golden-hour mountain temple, mist, warm sunlight rays, peaceful spiritual aesthetic, 9:16 vertical",
+      "caption_style": {
+        "font_size": 60,
+        "text_color": "#FFF8E7",
+        "highlight_color": "#FFD700",
+        "stroke_color": "#1A120B"
+      },
+      "series_config": {
+        "episodes_per_series": 5,
+        "tone": "calm, deeply reflective, poetic, timeless wisdom"
+      },
+      "publish_schedule": {
+        "timezone": "Asia/Kolkata",
+        "publish_hour": 7,
+        "publish_minute": 0,
+        "days_offset": 1
+      },
+      "token_file": "tokens/spiritual.json"
+    },
+    {
+      "id": "news",
+      "enabled": true,
+      "channel_name": "Daily Pulse",
+      "niche": "Developing global tech, AI, and world news explained as a connected multi-day story arc",
+      "language": "en-US",
+      "voice": "en-US-BrianNeural",
+      "visual_style": "sleek modern newsroom motion graphics, futuristic tech cityscapes, crisp editorial photography, 9:16 vertical",
+      "caption_style": {
+        "font_size": 62,
+        "text_color": "#FFFFFF",
+        "highlight_color": "#38BDF8",
+        "stroke_color": "#0F172A"
+      },
+      "series_config": {
+        "episodes_per_series": 5,
+        "tone": "crisp, authoritative, fast-paced investigative news brief"
+      },
+      "publish_schedule": {
+        "timezone": "Asia/Kolkata",
+        "publish_hour": 20,
+        "publish_minute": 0,
+        "days_offset": 0
+      },
+      "token_file": "tokens/news.json"
+    }
+  ]
+}
