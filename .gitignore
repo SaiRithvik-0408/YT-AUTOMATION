@@ -3,6 +3,7 @@
 client_secrets.json
 tokens/
 output/
+uploads/
 state/
 __pycache__/
 *.pyc
