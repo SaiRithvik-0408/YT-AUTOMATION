@@ -272,3 +272,51 @@ def composite_overlay_on_photo(
 
     bg.convert("RGB").save(out_path, quality=95)
     return theme["wave_hex"]
+
+
+def build_thumbnail_png(
+    channel_cfg: dict[str, Any],
+    title: str,
+    subtitle: str,
+    out_path: Path,
+) -> Path:
+    """Generate a bold 1280x720 YouTube thumbnail for long-form videos."""
+    cid = channel_cfg.get("id", "gym")
+    theme = THEMES.get(cid, THEMES["gym"])
+    w, h = 1280, 720
+    img = Image.new("RGB", (w, h), theme["bg_top"])
+    draw = ImageDraw.Draw(img)
+    c1, c2 = theme["bg_top"], theme["bg_bot"]
+    for y in range(h):
+        t = y / h
+        draw.line(
+            [(0, y), (w, y)],
+            fill=(
+                int(c1[0] * (1 - t) + c2[0] * t),
+                int(c1[1] * (1 - t) + c2[1] * t),
+                int(c1[2] * (1 - t) + c2[2] * t),
+            ),
+        )
+
+    acc = theme["accent"]
+    draw.rectangle([48, 48, w - 48, h - 48], outline=acc, width=6)
+
+    tag_font = _load_font(34, bold=True)
+    title_font = _load_font(74, bold=True)
+    sub_font = _load_font(38, bold=True)
+
+    wm = (channel_cfg.get("watermark_text") or f"{cid.upper()} BRO").upper()
+    draw.rounded_rectangle([84, 84, 380, 148], radius=18, fill=acc)
+    draw.text((108, 98), wm, fill=(10, 10, 15), font=tag_font)
+
+    t_lines = _wrap_text(title.upper(), title_font, w - 180, draw)
+    ty = 200
+    for line in t_lines[:3]:
+        draw.text((88, ty), line, fill=(255, 255, 255), font=title_font)
+        ty += 92
+
+    if subtitle:
+        draw.text((88, h - 130), subtitle[:55], fill=acc, font=sub_font)
+
+    img.save(out_path, quality=95)
+    return out_path

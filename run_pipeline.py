@@ -6,11 +6,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from src.excel_config import append_history_row, load_channels_from_excel
+from src.notifier import send_daily_summary_email
 from src.script_generator import generate_episode_script
 from src.series_state import advance_series_state, load_channel_state
 from src.tts_captions import generate_voiceover_and_captions
 from src.video_generator import render_short_video
 from src.youtube_uploader import upload_and_schedule
+from split_and_schedule import process_split_queue
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -118,6 +120,13 @@ def main() -> None:
             results.append(err_res)
             append_history_row(err_res)
             print(f"[ERROR] {ch['id']}: {exc}")
+
+    split_results = []
+    if not args.dry_run and not args.skip_upload and not args.channel:
+        split_results = process_split_queue(max_uploads_per_run=6)
+
+    if not args.dry_run:
+        send_daily_summary_email(results, split_results)
 
     print("\nSummary:")
     print(json.dumps(results, indent=2))

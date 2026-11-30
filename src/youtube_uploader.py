@@ -10,7 +10,10 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+]
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CLIENT_SECRETS_FILE = ROOT_DIR / "client_secrets.json"
 
@@ -107,3 +110,77 @@ def upload_and_schedule(
         _, response = request.next_chunk()
 
     return response["id"], publish_at
+
+
+def set_video_thumbnail(channel_cfg: dict[str, Any], video_id: str, thumb_path: Path) -> bool:
+    """Upload a custom 1280x720 thumbnail to an uploaded video (best-effort)."""
+    try:
+        creds = authenticate_channel(channel_cfg, interactive=False)
+        youtube = build("youtube", "v3", credentials=creds)
+        youtube.thumbnails().set(
+            videoId=video_id,
+            media_body=MediaFileUpload(str(thumb_path), mimetype="image/png"),
+        ).execute()
+        return True
+    except Exception as exc:
+        print(f"[Thumbnail note] Could not set thumbnail for {video_id}: {exc}")
+        return False
+
+
+def ensure_playlist_and_add_video(
+    channel_cfg: dict[str, Any],
+    playlist_title: str,
+    video_id: str,
+    existing_playlist_id: str | None = None,
+) -> str | None:
+    """Create a YouTube playlist (if needed) and add video_id to it (best-effort)."""
+    try:
+        creds = authenticate_channel(channel_cfg, interactive=False)
+        youtube = build("youtube", "v3", credentials=creds)
+        pid = existing_playlist_id
+        if not pid:
+            pl = youtube.playlists().insert(
+                part="snippet,status",
+                body={
+                    "snippet": {
+                        "title": playlist_title[:150],
+                        "description": f"Full series on {channel_cfg['channel_name']}",
+                    },
+                    "status": {"privacyStatus": "public"},
+                },
+            ).execute()
+            pid = pl["id"]
+
+        youtube.playlistItems().insert(
+            part="snippet",
+            body={
+                "snippet": {
+                    "playlistId": pid,
+                    "resourceId": {"kind": "youtube#video", "videoId": video_id},
+                }
+            },
+        ).execute()
+        return pid
+    except Exception as exc:
+        print(f"[Playlist note] Could not add {video_id} to playlist '{playlist_title}': {exc}")
+        return existing_playlist_id
+
+
+def post_first_comment(channel_cfg: dict[str, Any], video_id: str, comment_text: str) -> bool:
+    """Post a top-level comment on a video linking to the full video/playlist (best-effort)."""
+    try:
+        creds = authenticate_channel(channel_cfg, interactive=False)
+        youtube = build("youtube", "v3", credentials=creds)
+        youtube.commentThreads().insert(
+            part="snippet",
+            body={
+                "snippet": {
+                    "videoId": video_id,
+                    "topLevelComment": {"snippet": {"textOriginal": comment_text}},
+                }
+            },
+        ).execute()
+        return True
+    except Exception as exc:
+        print(f"[Comment note] Could not post comment on {video_id}: {exc}")
+        return False

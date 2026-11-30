@@ -23,6 +23,18 @@ from src.tts_captions import get_media_duration
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 GAMEPLAY_DIR = ROOT_DIR / "backgrounds" / "gameplay"
+MUSIC_DIR = ROOT_DIR / "backgrounds" / "music"
+
+
+def _find_bg_music(channel_id: str) -> Path | None:
+    if not MUSIC_DIR.exists():
+        return None
+    for stem in (channel_id, "default"):
+        for ext in (".mp3", ".wav", ".m4a"):
+            cand = MUSIC_DIR / f"{stem}{ext}"
+            if cand.exists():
+                return cand
+    return None
 
 
 WIDTH = 1080
@@ -478,38 +490,47 @@ def render_short_video(
     wave_hex = THEMES.get(channel_cfg.get("id", "gym"), THEMES["gym"])["wave_hex"]
     wm_text = channel_cfg.get("watermark_text") or f"{channel_cfg.get('id', 'yt').upper()} BRO"
     wm_path = build_watermark_png(wm_text, work_dir / "watermark.png")
+    bg_music = _find_bg_music(channel_cfg.get("id", "gym"))
 
-    # Overlay voice-synced waveform, channel watermark badge, burn ASS captions, and mux voiceover audio
+    # Overlay voice-synced waveform, channel watermark badge, burn ASS captions, and mux voiceover (+ optional bg music)
     filter_complex = (
         f"[1:a]showwaves=s=960x160:mode=cline:rate={FPS}:colors={wave_hex}[waves];"
         f"[0:v][waves]overlay=(W-w)/2:1180[with_wave];"
         f"[with_wave][2:v]overlay=(W-w)/2:1760[with_wm];"
         f"[with_wm]subtitles={ass_path.name}[vout]"
     )
+    ff_inputs = [
+        "-i", merged_video.name,
+        "-i", audio_path.name,
+        "-i", wm_path.name,
+    ]
+    audio_map = "1:a"
+    if bg_music is not None:
+        ff_inputs.extend(["-stream_loop", "-1", "-i", str(bg_music)])
+        filter_complex += ";[1:a]apad[voice_pad];[3:a]volume=0.12[bgm];[voice_pad][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        audio_map = "[aout]"
+        audio_filters = []
+    else:
+        audio_filters = ["-af", "apad"]
+
     subprocess.run(
         [
             ffmpeg_exe,
             "-y",
-            "-i",
-            merged_video.name,
-            "-i",
-            audio_path.name,
-            "-i",
-            wm_path.name,
+            *ff_inputs,
             "-filter_complex",
             filter_complex,
             "-map",
             "[vout]",
             "-map",
-            "1:a",
+            audio_map,
             "-c:v",
             "libx264",
             "-preset",
             "medium",
             "-crf",
             "20",
-            "-af",
-            "apad",
+            *audio_filters,
             "-c:a",
             "aac",
             "-b:a",
