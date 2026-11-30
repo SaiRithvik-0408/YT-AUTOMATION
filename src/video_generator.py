@@ -9,7 +9,9 @@ import imageio_ffmpeg
 import requests
 from google import genai
 from google.genai import types
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
+
+from src.local_video_builder import THEMES, build_local_scene_image
 
 
 WIDTH = 1080
@@ -233,7 +235,7 @@ def render_short_video(
             )
         else:
             if client is None or not _try_imagen_image(client, prompt, img_path):
-                _create_fallback_image(prompt, channel_cfg["channel_name"], idx, img_path)
+                build_local_scene_image(channel_cfg, episode_data, scene, idx, img_path)
             _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
 
         clip_paths.append(norm_clip)
@@ -265,7 +267,13 @@ def render_short_video(
     )
 
     final_video = work_dir / f"{channel_cfg['id']}_part_{episode_data['part_number']}.mp4"
-    # Burn ASS captions and mux voiceover audio (using relative filenames in work_dir)
+    wave_hex = THEMES.get(channel_cfg.get("id", "gym"), THEMES["gym"])["wave_hex"]
+    # Overlay a live voice-synced audio waveform, burn ASS captions, and mux voiceover audio
+    filter_complex = (
+        f"[1:a]showwaves=s=960x160:mode=cline:rate={FPS}:colors={wave_hex}[waves];"
+        f"[0:v][waves]overlay=(W-w)/2:1180[with_wave];"
+        f"[with_wave]subtitles={ass_path.name}[vout]"
+    )
     subprocess.run(
         [
             ffmpeg_exe,
@@ -274,8 +282,12 @@ def render_short_video(
             merged_video.name,
             "-i",
             audio_path.name,
-            "-vf",
-            f"subtitles={ass_path.name}",
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[vout]",
+            "-map",
+            "1:a",
             "-c:v",
             "libx264",
             "-preset",
