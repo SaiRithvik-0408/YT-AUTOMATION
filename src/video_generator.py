@@ -53,10 +53,9 @@ def _create_fallback_image(prompt: str, title: str, scene_idx: int, out_path: Pa
     img.save(out_path)
 
 
-def _image_to_ken_burns_clip(image_path: Path, duration: float, clip_path: Path) -> None:
-    """Animate a still 9:16 image into a smooth zoom-in MP4 clip via FFmpeg."""
+def _image_to_static_clip(image_path: Path, duration: float, clip_path: Path) -> None:
+    """Convert a crisp 9:16 image into a steady MP4 clip without zoompan jitter."""
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    frames = max(30, int(duration * FPS))
     cmd = [
         ffmpeg_exe,
         "-y",
@@ -64,14 +63,10 @@ def _image_to_ken_burns_clip(image_path: Path, duration: float, clip_path: Path)
         "1",
         "-i",
         str(image_path),
-        "-vf",
-        (
-            f"scale=1200:-1,"
-            f"zoompan=z='min(zoom+0.0008,1.15)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={WIDTH}x{HEIGHT}:fps={FPS},"
-            f"setsar=1"
-        ),
         "-t",
         f"{duration:.2f}",
+        "-vf",
+        f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},fps={FPS},setsar=1",
         "-c:v",
         "libx264",
         "-pix_fmt",
@@ -399,8 +394,9 @@ def render_short_video(
         img_path = work_dir / f"scene_{idx}.png"
 
         generated_video = False
-        use_gameplay_first = os.getenv("USE_GAMEPLAY_BG", "false").lower() == "true"
-        if use_gameplay_first:
+        use_gameplay_mix = os.getenv("USE_GAMEPLAY_BG", "false").lower() == "true"
+        # When USE_GAMEPLAY_BG=true, alternate gameplay clips (odd scenes) with AI/relevant images (even scenes)
+        if use_gameplay_mix and idx % 2 == 1:
             generated_video = _try_random_gameplay_clip(channel_cfg["id"], norm_clip, per_scene_dur)
 
         if not generated_video and not dry_run:
@@ -408,7 +404,7 @@ def render_short_video(
         if not generated_video and client is not None:
             generated_video = _try_veo_clip(client, prompt, raw_clip)
 
-        if generated_video and not use_gameplay_first:
+        if generated_video and not (use_gameplay_mix and idx % 2 == 1):
             # Normalize Veo/Pexels clip to 1080x1920 @ 30fps and exact scene duration
             subprocess.run(
                 [
@@ -441,12 +437,12 @@ def render_short_video(
                     channel_cfg, episode_data, scene, idx, img_path, used_urls=used_urls
                 )
             if got_image:
-                _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
+                _image_to_static_clip(img_path, per_scene_dur, norm_clip)
             elif _try_random_gameplay_clip(channel_cfg["id"], norm_clip, per_scene_dur):
                 pass
             else:
                 build_local_scene_image(channel_cfg, episode_data, scene, idx, img_path)
-                _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
+                _image_to_static_clip(img_path, per_scene_dur, norm_clip)
 
         clip_paths.append(norm_clip)
 
