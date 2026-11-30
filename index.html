@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT-AUTOMATION • Control Panel</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --border: #24304a;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent2: #ef4444;
+      --ok: #22c55e;
+      --err: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #172036 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 28px 16px 60px;
+    }
+    .container { max-width: 920px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 1.65rem; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+    .links { display: flex; gap: 10px; flex-wrap: wrap; }
+    .pill-link {
+      color: var(--text);
+      text-decoration: none;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      transition: border-color 0.15s;
+    }
+    .pill-link:hover { border-color: var(--accent); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+    .card h2 { margin: 0 0 6px; font-size: 1.15rem; }
+    .card p.desc { margin: 0 0 16px; color: var(--muted); font-size: 0.9rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0d1322;
+      color: var(--text);
+      font-size: 0.94rem;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    .btn {
+      margin-top: 16px;
+      padding: 11px 20px;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #0b0f19;
+      background: var(--accent);
+      transition: opacity 0.15s, transform 0.05s;
+    }
+    .btn:hover { opacity: 0.92; }
+    .btn:active { transform: translateY(1px); }
+    .btn-red { background: var(--accent2); color: #fff; }
+    .status {
+      margin-top: 12px;
+      font-size: 0.88rem;
+      padding: 10px 12px;
+      border-radius: 8px;
+      display: none;
+    }
+    .status.ok { display: block; background: rgba(34, 197, 94, 0.12); color: var(--ok); border: 1px solid rgba(34, 197, 94, 0.35); }
+    .status.err { display: block; background: rgba(248, 113, 113, 0.12); color: var(--err); border: 1px solid rgba(248, 113, 113, 0.35); }
+    .token-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+    .token-row > div { flex: 1; min-width: 240px; }
+    .small-note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+    .small-note a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>🎬 YT-AUTOMATION Control Panel</h1>
+        <div class="subtitle">Multi-channel AI Shorts, Watermarks &amp; Split-Part Scheduler</div>
+      </div>
+      <div class="links">
+        <a class="pill-link" href="https://github.com/SaiRithvik-0408/YT-AUTOMATION/actions" target="_blank">View Actions Runs</a>
+        <a class="pill-link" href="https://github.com/SaiRithvik-0408/YT-AUTOMATION/blob/main/channels.xlsx" target="_blank">channels.xlsx</a>
+      </div>
+    </header>
+
+    <div class="card">
+      <h2>🔑 GitHub Access Token (Saved Locally in Your Browser)</h2>
+      <p class="desc">Required once so this page can trigger your GitHub Actions workflows.</p>
+      <div class="token-row">
+        <div>
+          <label for="ghToken">GitHub Personal Access Token (PAT)</label>
+          <input id="ghToken" type="password" placeholder="ghp_... or github_pat_..." />
+        </div>
+        <button class="btn" style="margin-top:0" onclick="saveToken()">Save Token</button>
+      </div>
+      <div id="tokenStatus" class="status"></div>
+      <div class="small-note">
+        Create a token at <a href="https://github.com/settings/tokens?type=beta" target="_blank">GitHub Fine-grained Tokens</a>
+        with <strong>Repository: YT-AUTOMATION</strong> and permission <strong>Actions: Read and write</strong>.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>✂️ Split &amp; Schedule Long Video + Shorts</h2>
+      <p class="desc">Uploads the watermarked full video at Start Date, then splits into 58s Shorts scheduled every N hours.</p>
+      <div class="grid">
+        <div>
+          <label for="splitChannel">Channel</label>
+          <select id="splitChannel">
+            <option value="gym">gym (Iron &amp; Discipline • GYM BRO)</option>
+            <option value="anime">anime (Shinobi Lore • ANIME BRO)</option>
+            <option value="spiritual">spiritual (Inner Stillness • SPIRITUAL BRO)</option>
+            <option value="news">news (Daily Pulse • NEWS BRO)</option>
+          </select>
+        </div>
+        <div>
+          <label for="videoUrl">Direct Video URL (.mp4)</label>
+          <input id="videoUrl" type="url" placeholder="https://example.com/my-video.mp4" />
+        </div>
+        <div>
+          <label for="videoTitle">Base Title</label>
+          <input id="videoTitle" type="text" placeholder="Full Chest Workout Guide" />
+        </div>
+        <div>
+          <label for="startDate">Start Publish Date &amp; Time (IST)</label>
+          <input id="startDate" type="datetime-local" />
+        </div>
+        <div>
+          <label for="intervalHours">Hours Between Short Parts</label>
+          <input id="intervalHours" type="number" value="12" min="1" max="168" />
+        </div>
+      </div>
+      <button class="btn btn-red" onclick="triggerSplit()">🚀 Split &amp; Schedule on YouTube</button>
+      <div id="splitStatus" class="status"></div>
+    </div>
+
+    <div class="card">
+      <h2>⚡ Run Daily AI Shorts Pipeline Now</h2>
+      <p class="desc">Generates today's AI Shorts with multi-voice narration, captions, and channel watermarks (also runs automatically at 9:00 AM IST).</p>
+      <div class="grid">
+        <div>
+          <label for="dailyChannel">Channel Scope</label>
+          <select id="dailyChannel">
+            <option value="">All Enabled Channels (gym + anime)</option>
+            <option value="gym">gym only</option>
+            <option value="anime">anime only</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn" onclick="triggerDaily()">▶ Run Daily Pipeline Now</button>
+      <div id="dailyStatus" class="status"></div>
+    </div>
+  </div>
+
+  <script>
+    const OWNER = "SaiRithvik-0408";
+    const REPO = "YT-AUTOMATION";
+
+    // Default startDate to tomorrow 09:00
+    (function init() {
+      const saved = localStorage.getItem("yt_auto_pat") || "";
+      if (saved) document.getElementById("ghToken").value = saved;
+      const d = new Date(Date.now() + 24 * 3600 * 1000);
+      const pad = (n) => String(n).padStart(2, "0");
+      document.getElementById("startDate").value =
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
+    })();
+
+    function showStatus(id, msg, ok) {
+      const el = document.getElementById(id);
+      el.textContent = msg;
+      el.className = "status " + (ok ? "ok" : "err");
+    }
+
+    function saveToken() {
+      const val = document.getElementById("ghToken").value.trim();
+      if (!val) return showStatus("tokenStatus", "Please enter a valid GitHub PAT.", false);
+      localStorage.setItem("yt_auto_pat", val);
+      showStatus("tokenStatus", "Token saved locally in this browser.", true);
+    }
+
+    async function dispatchWorkflow(workflowFile, inputs, statusId) {
+      const token = (document.getElementById("ghToken").value || localStorage.getItem("yt_auto_pat") || "").trim();
+      if (!token) {
+        return showStatus(statusId, "Please save your GitHub Personal Access Token above first.", false);
+      }
+      showStatus(statusId, "Triggering workflow...", true);
+      try {
+        const res = await fetch(
+          `https://api.github.com/repos/${OWNER}/${REPO}/actions/workflows/${workflowFile}/dispatches`,
+          {
+            method: "POST",
+            headers: {
+              "Accept": "application/vnd.github+json",
+              "Authorization": `Bearer ${token}`,
+              "X-GitHub-Api-Version": "2022-11-28"
+            },
+            body: JSON.stringify({ ref: "main", inputs })
+          }
+        );
+        if (res.status === 204) {
+          showStatus(
+            statusId,
+            "Workflow started! Check the 'View Actions Runs' button above to watch live progress.",
+            true
+          );
+        } else {
+          const err = await res.text();
+          showStatus(statusId, `GitHub API error (${res.status}): ${err}`, false);
+        }
+      } catch (e) {
+        showStatus(statusId, `Request failed: ${e.message}`, false);
+      }
+    }
+
+    function triggerSplit() {
+      const channel = document.getElementById("splitChannel").value;
+      const video_url = document.getElementById("videoUrl").value.trim();
+      const title = document.getElementById("videoTitle").value.trim();
+      const rawDate = document.getElementById("startDate").value;
+      const interval_hours = document.getElementById("intervalHours").value || "12";
+      if (!video_url || !title || !rawDate) {
+        return showStatus("splitStatus", "Please fill in Video URL, Base Title, and Start Date.", false);
+      }
+      const start_date = rawDate.replace("T", " ");
+      dispatchWorkflow("split_upload.yml", { channel, video_url, title, start_date, interval_hours }, "splitStatus");
+    }
+
+    function triggerDaily() {
+      const channel = document.getElementById("dailyChannel").value;
+      dispatchWorkflow("daily_shorts.yml", { channel }, "dailyStatus");
+    }
+  </script>
+</body>
+</html>
