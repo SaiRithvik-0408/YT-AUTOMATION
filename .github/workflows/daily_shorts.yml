@@ -1,0 +1,67 @@
+name: Daily Multi-Channel YouTube Shorts
+
+on:
+  schedule:
+    # 03:30 UTC = 09:00 AM IST (Asia/Kolkata)
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Optional single channel id (e.g. gym, anime, spiritual, news)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  generate-and-schedule:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore credentials from GitHub Secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_CLIENT_SECRETS_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRETS_JSON }}
+          YOUTUBE_TOKEN_GYM: ${{ secrets.YOUTUBE_TOKEN_GYM }}
+          YOUTUBE_TOKEN_ANIME: ${{ secrets.YOUTUBE_TOKEN_ANIME }}
+          YOUTUBE_TOKEN_SPIRITUAL: ${{ secrets.YOUTUBE_TOKEN_SPIRITUAL }}
+          YOUTUBE_TOKEN_NEWS: ${{ secrets.YOUTUBE_TOKEN_NEWS }}
+        run: |
+          echo "GEMINI_API_KEY=$GEMINI_API_KEY" > .env
+          echo "USE_GAMEPLAY_BG=true" >> .env
+          if [ -n "$YOUTUBE_CLIENT_SECRETS_JSON" ]; then
+            printf '%s' "$YOUTUBE_CLIENT_SECRETS_JSON" > client_secrets.json
+          fi
+          mkdir -p tokens
+          [ -n "$YOUTUBE_TOKEN_GYM" ] && printf '%s' "$YOUTUBE_TOKEN_GYM" > tokens/gym.json
+          [ -n "$YOUTUBE_TOKEN_ANIME" ] && printf '%s' "$YOUTUBE_TOKEN_ANIME" > tokens/anime.json
+          [ -n "$YOUTUBE_TOKEN_SPIRITUAL" ] && printf '%s' "$YOUTUBE_TOKEN_SPIRITUAL" > tokens/spiritual.json
+          [ -n "$YOUTUBE_TOKEN_NEWS" ] && printf '%s' "$YOUTUBE_TOKEN_NEWS" > tokens/news.json
+
+      - name: Run pipeline
+        run: |
+          if [ -n "${{ github.event.inputs.channel }}" ]; then
+            python run_pipeline.py --channel "${{ github.event.inputs.channel }}"
+          else
+            python run_pipeline.py
+          fi
+
+      - name: Commit updated series state and Excel history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add channels.xlsx state/ || true
+          git diff --cached --quiet || (git commit -m "Update series state and Excel history" && git push)

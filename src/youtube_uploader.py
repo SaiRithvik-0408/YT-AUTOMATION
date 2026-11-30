@@ -48,7 +48,7 @@ def authenticate_channel(channel_cfg: dict[str, Any], interactive: bool = True) 
         )
 
     flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRETS_FILE), SCOPES)
-    creds = flow.run_local_server(port=0)
+    creds = flow.run_local_server(port=8080)
     token_path.write_text(creds.to_json(), encoding="utf-8")
     return creds
 
