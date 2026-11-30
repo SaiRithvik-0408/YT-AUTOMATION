@@ -42,6 +42,14 @@ THEMES = {
         "wave_hex": "0x38BDF8",
         "pattern": "grid",
     },
+    "cooking": {
+        "bg_top": (28, 16, 10),
+        "bg_bot": (74, 34, 12),
+        "accent": (255, 165, 0),
+        "accent2": (255, 99, 71),
+        "wave_hex": "0xFFA500",
+        "pattern": "embers",
+    },
 }
 
 

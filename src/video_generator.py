@@ -92,6 +92,7 @@ def _try_free_relevant_image(
         "anime": "japan neon samurai",
         "spiritual": "temple meditation sunrise",
         "news": "technology city skyline",
+        "cooking": "cooking food recipe kitchen chef",
     }
     raw_prompt = str(scene.get("visual_prompt", "")).replace("realistic", "").strip()
     focus = str(scene.get("caption_focus", "")).strip()
