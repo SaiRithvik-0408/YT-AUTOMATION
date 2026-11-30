@@ -165,7 +165,20 @@ def generate_voiceover_and_captions(
         voice = _pick_voice(voice_slot, narrator_voice, character_voices)
         seg_path = work_dir / f"voice_{idx}.mp3"
 
-        timings = asyncio.run(_synthesize_edge_tts(text, voice, seg_path))
+        timings = None
+        last_err: Exception | None = None
+        for attempt_voice in [voice, voice, "en-US-AndrewNeural", "en-US-AriaNeural"]:
+            try:
+                timings = asyncio.run(_synthesize_edge_tts(text, attempt_voice, seg_path))
+                if seg_path.exists() and seg_path.stat().st_size > 100:
+                    break
+            except Exception as exc:
+                last_err = exc
+                await_msg = str(exc)[:100]
+                print(f"[TTS retry] Voice {attempt_voice} failed ({await_msg}); retrying...")
+        if timings is None or not seg_path.exists() or seg_path.stat().st_size <= 100:
+            raise RuntimeError(f"TTS failed for line {idx} ({voice}): {last_err}")
+
         seg_dur = get_media_duration(seg_path)
         for t in timings:
             all_word_timings.append(
