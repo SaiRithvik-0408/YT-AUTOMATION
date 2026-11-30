@@ -26,52 +26,63 @@ def generate_episode_script(
         )
         dialogue_lines = [
             {
-                "speaker": "Narrator",
+                "speaker": "Coach",
                 "voice_slot": 0,
-                "text": f"Welcome back to {series_title}, Part {part_num}. It was five in the morning when everything changed.",
+                "text": (
+                    f"Stop wasting sets in the gym. Here are three science-backed tips to double your muscle growth starting today."
+                ),
             },
             {
-                "speaker": "Character A",
+                "speaker": "Coach",
+                "voice_slot": 0,
+                "text": (
+                    "Tip number one: slow down your eccentric. Taking three full seconds to lower the weight creates far more mechanical tension than bouncing reps."
+                ),
+            },
+            {
+                "speaker": "Trainer",
                 "voice_slot": 1,
-                "text": "You really think we can pull this off after what happened yesterday? Everyone else already walked away.",
+                "text": (
+                    "Exactly. Most lifters rush the negative and wonder why their chest and back never grow. Control every inch of the movement."
+                ),
             },
             {
-                "speaker": "Character B",
-                "voice_slot": 2,
-                "text": "Let them walk. Consistency is not supposed to feel easy. One more round, right now, no excuses.",
-            },
-            {
-                "speaker": "Narrator",
+                "speaker": "Coach",
                 "voice_slot": 0,
-                "text": f"Every rep, every decision, builds the version of you that refuses to break. Stay locked in for Part {part_num + 1}.",
+                "text": (
+                    "Tip number two: train within one or two reps of failure on your working sets, and rest at least two full minutes between heavy compound lifts."
+                ),
+            },
+            {
+                "speaker": "Coach",
+                "voice_slot": 0,
+                "text": (
+                    "Tip number three: track every single lift in a notebook or app. If you do not add weight or reps over time, your muscles have zero reason to adapt. Save this Short and hit your next session harder."
+                ),
             },
         ]
         return {
             "series_title": series_title,
-            "series_premise": f"A {total_parts}-part serialized story for {channel_cfg['channel_name']}.",
+            "series_premise": f"Actionable tips and episodes for {channel_cfg['channel_name']}.",
             "part_number": part_num,
             "total_parts": total_parts,
-            "youtube_title": f"{series_title} - Part {part_num} #Shorts",
-            "youtube_description": f"Part {part_num} of {total_parts} in {series_title}.\n\n#Shorts #{channel_cfg['id']}",
-            "tags": [channel_cfg["id"], "shorts", "story", f"part{part_num}"],
+            "youtube_title": f"3 Gym Tips To Double Your Gains #Shorts",
+            "youtube_description": f"Actionable gym tips for faster muscle growth.\n\n#Shorts #{channel_cfg['id']} #gymtips",
+            "tags": [channel_cfg["id"], "shorts", "gymtips", "fitness"],
             "dialogue_lines": dialogue_lines,
             "narration_script": " ".join(line["text"] for line in dialogue_lines),
             "scenes": [
-                {
-                    "visual_prompt": f"{channel_cfg['visual_style']}, opening dramatic shot, scene 1",
-                    "caption_focus": "Everything changed at 5 AM.",
-                },
-                {
-                    "visual_prompt": f"{channel_cfg['visual_style']}, intense dialogue confrontation, scene 2",
-                    "caption_focus": "No excuses.",
-                },
-                {
-                    "visual_prompt": f"{channel_cfg['visual_style']}, dramatic cliffhanger ending, scene 3",
-                    "caption_focus": "The next chapter awaits.",
-                },
+                {"visual_prompt": "realistic gym barbell squat rack", "caption_focus": "Stop wasting sets"},
+                {"visual_prompt": "realistic athlete lifting dumbbells", "caption_focus": "Slow down the eccentric"},
+                {"visual_prompt": "realistic bench press workout", "caption_focus": "Control every inch"},
+                {"visual_prompt": "realistic deadlift gym weights", "caption_focus": "Train near failure"},
+                {"visual_prompt": "realistic fitness athlete resting", "caption_focus": "Rest 2 full minutes"},
+                {"visual_prompt": "realistic gym pull ups workout", "caption_focus": "Track every lift"},
+                {"visual_prompt": "realistic bodybuilder gym mirror", "caption_focus": "Progressive overload"},
+                {"visual_prompt": "realistic gym kettlebell training", "caption_focus": "Hit your next session"},
             ],
-            "episode_summary": f"Introduced key turning point in Part {part_num} of {series_title}.",
-            "next_hook": f"Reveal what happens next in Part {part_num + 1}.",
+            "episode_summary": "Shared 3 actionable hypertrophy gym tips.",
+            "next_hook": "",
         }
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -110,14 +121,10 @@ Language: {channel_cfg['language']}
 {series_instruction}
 
 Requirements:
-1. Write a gripping 48-56 second YouTube Short in **STORY MODE** (strictly 120-145 spoken words total across all lines so the voiceover lands between 45 and 58 seconds).
-2. Use **multiple characters/speakers** so the video feels like an immersive story:
-   - `voice_slot: 0` is the Narrator.
-   - `voice_slot: 1`..`{max(1, num_char_voices)}` are distinct story characters (e.g., Protagonist, Coach, Rival, Mentor, Master, Disciple, Analyst).
-   - Alternate naturally between Narrator (`voice_slot: 0`) and characters (`voice_slot: 1`, `2`, etc.).
-3. Reference the series and part number naturally in the opening or cliffhanger.
-4. If this is NOT the final part, end with a strong cliffhanger/hook for the next part. If it IS the final part, deliver a satisfying payoff.
-5. Break the visuals into 4 distinct 9:16 vertical scenes whose prompts strictly match the channel's visual style.
+1. Write a gripping 55-59 second YouTube Short (strictly 150-170 spoken words total across all lines so the voiceover lands right near the 60-second YouTube Shorts max limit).
+2. {"Use **multiple characters/speakers** in STORY MODE (`voice_slot: 0` Narrator, `voice_slot: 1..N` characters)." if story_mode else "Deliver **practical, high-value tips** directly (`voice_slot: 0` primary coach/host, optionally `voice_slot: 1` for a quick co-host tip)."}
+3. {"Reference the series and part number naturally and end with a cliffhanger unless it is the finale." if story_mode else "Make it a crisp, actionable tips video with a strong hook and call to action."}
+4. Break the visuals into **8 distinct 9:16 scenes** (about 6-7 seconds each) with realistic, concrete photo search keywords in `visual_prompt` matching the channel's visual style.
 6. Return ONLY valid JSON matching this exact schema:
 {{
   "series_title": "string",

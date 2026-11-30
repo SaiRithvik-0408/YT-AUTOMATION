@@ -87,38 +87,47 @@ def _try_free_relevant_image(
     scene: dict[str, Any],
     scene_idx: int,
     out_path: Path,
+    used_urls: set[str] | None = None,
 ) -> bool:
-    """Fetch a relevant free photo via Openverse or Wikimedia Commons and composite it."""
+    """Fetch a relevant, realistic free photo via Openverse or Wikimedia Commons."""
     cid = channel_cfg.get("id", "gym")
     niche_keywords = {
-        "gym": "gym workout fitness",
+        "gym": "gym workout barbell fitness",
         "anime": "japan neon samurai",
         "spiritual": "temple meditation sunrise",
         "news": "technology city skyline",
     }
+    raw_prompt = str(scene.get("visual_prompt", "")).replace("realistic", "").strip()
     focus = str(scene.get("caption_focus", "")).strip()
-    query = f"{niche_keywords.get(cid, cid)} {focus}".strip()[:70]
+    # Combine scene-specific keywords with niche so every scene gets a unique realistic photo
+    query = f"{raw_prompt[:45]} {focus[:25]}".strip() or niche_keywords.get(cid, cid)
     headers = {"User-Agent": "YT-Automation/1.0 (https://github.com/SaiRithvik-0408/YT-AUTOMATION)"}
+    seen = used_urls if used_urls is not None else set()
 
-    # 1. Try Openverse
+    # 1. Try Openverse (filter for real photographs where available)
     try:
         r = requests.get(
             "https://api.openverse.org/v1/images/",
-            params={"q": query, "page_size": 8},
+            params={"q": query, "category": "photograph", "page_size": 15},
             headers=headers,
             timeout=12,
         )
         if r.status_code == 200:
             results = r.json().get("results", [])
-            if results:
-                pick = results[scene_idx % len(results)]
+            for offset in range(len(results)):
+                pick = results[(scene_idx + offset) % len(results)]
                 img_url = pick.get("url")
-                if img_url:
+                if not img_url or img_url in seen:
+                    continue
+                try:
                     img_resp = requests.get(img_url, headers=headers, timeout=15)
-                    if img_resp.status_code == 200 and len(img_resp.content) > 5000:
+                    if img_resp.status_code == 200 and len(img_resp.content) > 8000:
                         photo = Image.open(BytesIO(img_resp.content))
                         composite_overlay_on_photo(photo, channel_cfg, episode_data, scene, out_path)
+                        seen.add(img_url)
                         return True
+                except Exception:
+                    continue
     except Exception as exc:
         print(f"[Openverse fallback] {exc}")
 
@@ -129,9 +138,9 @@ def _try_free_relevant_image(
             params={
                 "action": "query",
                 "generator": "search",
-                "gsrsearch": niche_keywords.get(cid, cid),
+                "gsrsearch": query,
                 "gsrnamespace": 6,
-                "gsrlimit": 8,
+                "gsrlimit": 15,
                 "prop": "imageinfo",
                 "iiprop": "url|mime",
                 "format": "json",
@@ -145,14 +154,16 @@ def _try_free_relevant_image(
             for p in pages:
                 for info in p.get("imageinfo", []):
                     mime = info.get("mime", "")
-                    if mime in {"image/jpeg", "image/png"} and info.get("url"):
-                        valid_urls.append(info["url"])
+                    url = info.get("url")
+                    if mime in {"image/jpeg", "image/png"} and url and url not in seen:
+                        valid_urls.append(url)
             if valid_urls:
                 img_url = valid_urls[scene_idx % len(valid_urls)]
                 img_resp = requests.get(img_url, headers=headers, timeout=15)
-                if img_resp.status_code == 200 and len(img_resp.content) > 5000:
+                if img_resp.status_code == 200 and len(img_resp.content) > 8000:
                     photo = Image.open(BytesIO(img_resp.content))
                     composite_overlay_on_photo(photo, channel_cfg, episode_data, scene, out_path)
+                    seen.add(img_url)
                     return True
     except Exception as exc:
         print(f"[Wikimedia fallback] {exc}")
@@ -318,8 +329,8 @@ def render_short_video(
 ) -> Path:
     """Generate scene visuals, concatenate, add voiceover, and burn in captions."""
     scenes = episode_data["scenes"]
-    # Keep Shorts between 45s and 59s (YouTube Shorts must be <= 60s)
-    target_duration = min(59.0, max(45.0, total_duration))
+    # Keep Shorts right at the 55s-59s YouTube Shorts max limit
+    target_duration = min(59.0, max(55.0, total_duration))
     per_scene_dur = max(3.0, target_duration / max(1, len(scenes)))
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -330,6 +341,7 @@ def render_short_video(
             client = genai.Client(api_key=api_key)
 
     clip_paths: list[Path] = []
+    used_urls: set[str] = set()
     for idx, scene in enumerate(scenes):
         prompt = scene["visual_prompt"]
         raw_clip = work_dir / f"scene_{idx}_raw.mp4"
@@ -375,7 +387,9 @@ def render_short_video(
             if client is not None and not dry_run:
                 got_image = _try_imagen_image(client, prompt, img_path)
             if not got_image:
-                got_image = _try_free_relevant_image(channel_cfg, episode_data, scene, idx, img_path)
+                got_image = _try_free_relevant_image(
+                    channel_cfg, episode_data, scene, idx, img_path, used_urls=used_urls
+                )
             if got_image:
                 _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
             elif _try_random_gameplay_clip(channel_cfg["id"], norm_clip, per_scene_dur):
