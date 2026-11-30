@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import secrets
 import smtplib
@@ -27,15 +28,33 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 app = Flask(__name__)
 app.secret_key = secrets.token_hex(32)
 
-OTP_EMAIL = os.getenv("OTP_EMAIL", "karnatisairithvik@gmail.com").strip()
+def _get_mailer_config() -> tuple[str, str, str]:
+    raw_json = os.getenv("MAILER_CONFIG_JSON", "").strip()
+    if raw_json:
+        try:
+            d = json.loads(raw_json)
+            return (
+                str(d.get("otp_email") or "karnatisairithvik@gmail.com").strip(),
+                str(d.get("smtp_user") or "").strip(),
+                str(d.get("smtp_app_password") or "").strip(),
+            )
+        except Exception:
+            pass
+    return (
+        os.getenv("OTP_EMAIL", "karnatisairithvik@gmail.com").strip(),
+        os.getenv("SMTP_USER", "").strip(),
+        os.getenv("SMTP_APP_PASSWORD", "").strip(),
+    )
+
+
+OTP_EMAIL, _, _ = _get_mailer_config()
 CURRENT_OTP = f"{100000 + secrets.randbelow(900000)}"
 JOBS: dict[str, dict] = {}
 
 
 def send_otp_email(to_email: str, otp_code: str) -> tuple[bool, str]:
-    """Send the 6-digit OTP via Gmail SMTP if SMTP_USER and SMTP_APP_PASSWORD are set."""
-    smtp_user = os.getenv("SMTP_USER", "").strip()
-    smtp_pass = os.getenv("SMTP_APP_PASSWORD", "").strip()
+    """Send the 6-digit OTP via Gmail SMTP if SMTP_USER and SMTP_APP_PASSWORD (or MAILER_CONFIG_JSON) are set."""
+    _, smtp_user, smtp_pass = _get_mailer_config()
     if not smtp_user or not smtp_pass:
         return False, "Set SMTP_USER and SMTP_APP_PASSWORD in .env to enable email delivery (OTP printed in terminal)."
 

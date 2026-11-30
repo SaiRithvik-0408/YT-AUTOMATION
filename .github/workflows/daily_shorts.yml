@@ -39,9 +39,13 @@ jobs:
           YOUTUBE_TOKEN_ANIME: ${{ secrets.YOUTUBE_TOKEN_ANIME }}
           YOUTUBE_TOKEN_SPIRITUAL: ${{ secrets.YOUTUBE_TOKEN_SPIRITUAL }}
           YOUTUBE_TOKEN_NEWS: ${{ secrets.YOUTUBE_TOKEN_NEWS }}
+          MAILER_CONFIG_JSON: ${{ secrets.MAILER_CONFIG_JSON }}
         run: |
           echo "GEMINI_API_KEY=$GEMINI_API_KEY" > .env
           echo "USE_GAMEPLAY_BG=true" >> .env
+          if [ -n "$MAILER_CONFIG_JSON" ]; then
+            python -c 'import json, os; d=json.loads(os.environ["MAILER_CONFIG_JSON"]); print(f"OTP_EMAIL={d.get(\"otp_email\",\"\")}\nSMTP_USER={d.get(\"smtp_user\",\"\")}\nSMTP_APP_PASSWORD={d.get(\"smtp_app_password\",\"\")}")' >> .env
+          fi
           if [ -n "$YOUTUBE_CLIENT_SECRETS_JSON" ]; then
             printf '%s' "$YOUTUBE_CLIENT_SECRETS_JSON" > client_secrets.json
           fi
