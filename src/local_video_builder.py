@@ -190,3 +190,58 @@ def build_local_scene_image(
 
     img.convert("RGB").save(out_path, quality=95)
     return theme["wave_hex"]
+
+
+def composite_overlay_on_photo(
+    photo: Image.Image,
+    channel_cfg: dict[str, Any],
+    episode_data: dict[str, Any],
+    scene: dict[str, Any],
+    out_path: Path,
+) -> str:
+    """Crop a real photo to 9:16, darken slightly for readability, and add series badge."""
+    cid = channel_cfg.get("id", "gym")
+    theme = THEMES.get(cid, THEMES["gym"])
+    acc = theme["accent"]
+
+    # Center-crop to 9:16 (1080x1920)
+    src_w, src_h = photo.size
+    target_ratio = WIDTH / HEIGHT
+    src_ratio = src_w / max(1, src_h)
+    if src_ratio > target_ratio:
+        new_w = int(src_h * target_ratio)
+        left = (src_w - new_w) // 2
+        photo = photo.crop((left, 0, left + new_w, src_h))
+    else:
+        new_h = int(src_w / target_ratio)
+        top = (src_h - new_h) // 2
+        photo = photo.crop((0, top, src_w, top + new_h))
+
+    bg = photo.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS).convert("RGBA")
+
+    # Subtle dark vignette so white captions & title pop clearly
+    shade = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 95))
+    bg = Image.alpha_composite(bg, shade)
+    draw = ImageDraw.Draw(bg)
+
+    badge_font = _load_font(34, bold=True)
+    title_font = _load_font(52, bold=True)
+
+    series_title = str(episode_data.get("series_title", channel_cfg["channel_name"])).upper()
+    part_num = episode_data.get("part_number", 1)
+    total_parts = episode_data.get("total_parts", 1)
+    badge_text = f"{channel_cfg['channel_name'].upper()}  •  PART {part_num}/{total_parts}"
+
+    draw.rounded_rectangle([80, 110, WIDTH - 80, 195], radius=28, fill=(0, 0, 0, 175), outline=(*acc, 230), width=3)
+    b_box = draw.textbbox((0, 0), badge_text, font=badge_font)
+    draw.text(((WIDTH - (b_box[2] - b_box[0])) // 2, 134), badge_text, fill=(*acc, 255), font=badge_font)
+
+    t_lines = _wrap_text(series_title, title_font, WIDTH - 180, draw)
+    ty = 235
+    for line in t_lines[:2]:
+        lb = draw.textbbox((0, 0), line, font=title_font)
+        draw.text(((WIDTH - (lb[2] - lb[0])) // 2, ty), line, fill=(255, 255, 255, 250), font=title_font)
+        ty += 64
+
+    bg.convert("RGB").save(out_path, quality=95)
+    return theme["wave_hex"]

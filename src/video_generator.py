@@ -1,4 +1,5 @@
 import os
+import random
 import subprocess
 import time
 from io import BytesIO
@@ -11,7 +12,16 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-from src.local_video_builder import THEMES, build_local_scene_image
+from src.local_video_builder import (
+    THEMES,
+    build_local_scene_image,
+    composite_overlay_on_photo,
+)
+from src.tts_captions import get_media_duration
+
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+GAMEPLAY_DIR = ROOT_DIR / "backgrounds" / "gameplay"
 
 
 WIDTH = 1080
@@ -69,6 +79,129 @@ def _image_to_ken_burns_clip(image_path: Path, duration: float, clip_path: Path)
         str(clip_path),
     ]
     subprocess.run(cmd, check=True, capture_output=True)
+
+
+def _try_free_relevant_image(
+    channel_cfg: dict[str, Any],
+    episode_data: dict[str, Any],
+    scene: dict[str, Any],
+    scene_idx: int,
+    out_path: Path,
+) -> bool:
+    """Fetch a relevant free photo via Openverse or Wikimedia Commons and composite it."""
+    cid = channel_cfg.get("id", "gym")
+    niche_keywords = {
+        "gym": "gym workout fitness",
+        "anime": "japan neon samurai",
+        "spiritual": "temple meditation sunrise",
+        "news": "technology city skyline",
+    }
+    focus = str(scene.get("caption_focus", "")).strip()
+    query = f"{niche_keywords.get(cid, cid)} {focus}".strip()[:70]
+    headers = {"User-Agent": "YT-Automation/1.0 (https://github.com/SaiRithvik-0408/YT-AUTOMATION)"}
+
+    # 1. Try Openverse
+    try:
+        r = requests.get(
+            "https://api.openverse.org/v1/images/",
+            params={"q": query, "page_size": 8},
+            headers=headers,
+            timeout=12,
+        )
+        if r.status_code == 200:
+            results = r.json().get("results", [])
+            if results:
+                pick = results[scene_idx % len(results)]
+                img_url = pick.get("url")
+                if img_url:
+                    img_resp = requests.get(img_url, headers=headers, timeout=15)
+                    if img_resp.status_code == 200 and len(img_resp.content) > 5000:
+                        photo = Image.open(BytesIO(img_resp.content))
+                        composite_overlay_on_photo(photo, channel_cfg, episode_data, scene, out_path)
+                        return True
+    except Exception as exc:
+        print(f"[Openverse fallback] {exc}")
+
+    # 2. Try Wikimedia Commons
+    try:
+        r = requests.get(
+            "https://commons.wikimedia.org/w/api.php",
+            params={
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": niche_keywords.get(cid, cid),
+                "gsrnamespace": 6,
+                "gsrlimit": 8,
+                "prop": "imageinfo",
+                "iiprop": "url|mime",
+                "format": "json",
+            },
+            headers=headers,
+            timeout=12,
+        )
+        if r.status_code == 200:
+            pages = list((r.json().get("query") or {}).get("pages", {}).values())
+            valid_urls = []
+            for p in pages:
+                for info in p.get("imageinfo", []):
+                    mime = info.get("mime", "")
+                    if mime in {"image/jpeg", "image/png"} and info.get("url"):
+                        valid_urls.append(info["url"])
+            if valid_urls:
+                img_url = valid_urls[scene_idx % len(valid_urls)]
+                img_resp = requests.get(img_url, headers=headers, timeout=15)
+                if img_resp.status_code == 200 and len(img_resp.content) > 5000:
+                    photo = Image.open(BytesIO(img_resp.content))
+                    composite_overlay_on_photo(photo, channel_cfg, episode_data, scene, out_path)
+                    return True
+    except Exception as exc:
+        print(f"[Wikimedia fallback] {exc}")
+
+    return False
+
+
+def _try_random_gameplay_clip(channel_id: str, out_path: Path, duration: float) -> bool:
+    """Pick a random gameplay video from backgrounds/gameplay/ (or channel folder)."""
+    candidates: list[Path] = []
+    for folder in [ROOT_DIR / "backgrounds" / channel_id, GAMEPLAY_DIR]:
+        if folder.exists():
+            for ext in ("*.mp4", "*.mov", "*.mkv", "*.webm"):
+                candidates.extend(folder.glob(ext))
+    if not candidates:
+        return False
+
+    chosen = random.choice(candidates)
+    clip_dur = get_media_duration(chosen)
+    start_sec = 0.0
+    if clip_dur > duration + 2:
+        start_sec = random.uniform(0, clip_dur - duration - 1)
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-ss",
+            f"{start_sec:.2f}",
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(chosen),
+            "-t",
+            f"{duration:.2f}",
+            "-vf",
+            f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},fps={FPS},setsar=1,eq=brightness=-0.08",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(out_path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return True
 
 
 def _try_pexels_video(query: str, out_path: Path) -> bool:
@@ -204,13 +337,17 @@ def render_short_video(
         img_path = work_dir / f"scene_{idx}.png"
 
         generated_video = False
-        if not dry_run:
+        use_gameplay_first = os.getenv("USE_GAMEPLAY_BG", "false").lower() == "true"
+        if use_gameplay_first:
+            generated_video = _try_random_gameplay_clip(channel_cfg["id"], norm_clip, per_scene_dur)
+
+        if not generated_video and not dry_run:
             generated_video = _try_pexels_video(scene.get("caption_focus") or prompt, raw_clip)
         if not generated_video and client is not None:
             generated_video = _try_veo_clip(client, prompt, raw_clip)
 
-        if generated_video:
-            # Normalize Veo clip to 1080x1920 @ 30fps and exact scene duration
+        if generated_video and not use_gameplay_first:
+            # Normalize Veo/Pexels clip to 1080x1920 @ 30fps and exact scene duration
             subprocess.run(
                 [
                     ffmpeg_exe,
@@ -233,10 +370,19 @@ def render_short_video(
                 check=True,
                 capture_output=True,
             )
-        else:
-            if client is None or not _try_imagen_image(client, prompt, img_path):
+        elif not generated_video:
+            got_image = False
+            if client is not None and not dry_run:
+                got_image = _try_imagen_image(client, prompt, img_path)
+            if not got_image:
+                got_image = _try_free_relevant_image(channel_cfg, episode_data, scene, idx, img_path)
+            if got_image:
+                _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
+            elif _try_random_gameplay_clip(channel_cfg["id"], norm_clip, per_scene_dur):
+                pass
+            else:
                 build_local_scene_image(channel_cfg, episode_data, scene, idx, img_path)
-            _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
+                _image_to_ken_burns_clip(img_path, per_scene_dur, norm_clip)
 
         clip_paths.append(norm_clip)
 
