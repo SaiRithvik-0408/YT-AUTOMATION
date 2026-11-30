@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import imageio_ffmpeg
+import requests
 from google import genai
 from google.genai import types
 from PIL import Image, ImageDraw, ImageFont
@@ -68,8 +69,42 @@ def _image_to_ken_burns_clip(image_path: Path, duration: float, clip_path: Path)
     subprocess.run(cmd, check=True, capture_output=True)
 
 
+def _try_pexels_video(query: str, out_path: Path) -> bool:
+    """Fetch a free 9:16 HD stock video from Pexels if PEXELS_API_KEY is set."""
+    pexels_key = os.getenv("PEXELS_API_KEY", "").strip()
+    if not pexels_key:
+        return False
+    try:
+        resp = requests.get(
+            "https://api.pexels.com/videos/search",
+            headers={"Authorization": pexels_key},
+            params={"query": query[:80], "orientation": "portrait", "per_page": 3},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        videos = resp.json().get("videos", [])
+        for v in videos:
+            files = sorted(
+                v.get("video_files", []),
+                key=lambda f: f.get("width", 0),
+                reverse=True,
+            )
+            for vf in files:
+                link = vf.get("link")
+                if link and vf.get("file_type") == "video/mp4":
+                    vid_data = requests.get(link, timeout=60)
+                    vid_data.raise_for_status()
+                    out_path.write_bytes(vid_data.content)
+                    return True
+    except Exception as exc:
+        print(f"[Pexels fallback] Could not fetch stock video ({exc}); trying Gemini Image...")
+    return False
+
+
 def _try_veo_clip(client: genai.Client, prompt: str, out_path: Path) -> bool:
-    """Attempt to generate a 9:16 video clip using Gemini Veo."""
+    """Attempt to generate a 9:16 video clip using Gemini Veo (if enabled)."""
+    if os.getenv("GEMINI_ENABLE_VEO", "false").lower() != "true":
+        return False
     veo_model = os.getenv("GEMINI_VEO_MODEL", "veo-2.0-generate-001")
     try:
         operation = client.models.generate_videos(
@@ -96,7 +131,27 @@ def _try_veo_clip(client: genai.Client, prompt: str, out_path: Path) -> bool:
 
 
 def _try_imagen_image(client: genai.Client, prompt: str, out_path: Path) -> bool:
-    """Attempt to generate a 9:16 image using Gemini Imagen."""
+    """Attempt to generate a 9:16 image using Gemini image generation."""
+    gemini_img_model = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+    try:
+        response = client.models.generate_content(
+            model=gemini_img_model,
+            contents=f"Generate a 9:16 vertical cinematic image, no text or watermarks: {prompt}",
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                image_config=types.ImageConfig(aspect_ratio="9:16"),
+            ),
+        )
+        for part in response.candidates[0].content.parts:
+            if part.inline_data and part.inline_data.data:
+                Image.open(BytesIO(part.inline_data.data)).resize((WIDTH, HEIGHT)).save(out_path)
+                return True
+    except Exception as exc:
+        print(f"[Gemini Image fallback] Could not generate via {gemini_img_model} ({exc}); using stylized frame...")
+
+    if os.getenv("GEMINI_ENABLE_IMAGEN", "false").lower() != "true":
+        return False
+
     imagen_model = os.getenv("GEMINI_IMAGEN_MODEL", "imagen-3.0-generate-002")
     try:
         result = client.models.generate_images(
@@ -147,7 +202,9 @@ def render_short_video(
         img_path = work_dir / f"scene_{idx}.png"
 
         generated_video = False
-        if client is not None:
+        if not dry_run:
+            generated_video = _try_pexels_video(scene.get("caption_focus") or prompt, raw_clip)
+        if not generated_video and client is not None:
             generated_video = _try_veo_clip(client, prompt, raw_clip)
 
         if generated_video:

@@ -1,29 +1,24 @@
 import argparse
-import json
-from pathlib import Path
 
+from src.excel_config import load_channels_from_excel
 from src.youtube_uploader import authenticate_channel
-
-
-ROOT_DIR = Path(__file__).resolve().parent
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Authenticate one or all YouTube channels for scheduled uploads."
+        description="Authenticate one or all YouTube channels from channels.xlsx."
     )
     parser.add_argument(
         "--channel",
-        help="Optional channel id from channels.json (e.g. gym, anime, spiritual, news).",
+        help="Optional channel id from channels.xlsx (e.g. gym, anime, spiritual, news).",
     )
     args = parser.parse_args()
 
-    cfg = json.loads((ROOT_DIR / "channels.json").read_text(encoding="utf-8"))
-    channels = cfg["channels"]
+    channels = [c for c in load_channels_from_excel() if c.get("enabled", True)]
     if args.channel:
         channels = [c for c in channels if c["id"] == args.channel]
         if not channels:
-            raise SystemExit(f"Channel '{args.channel}' not found in channels.json")
+            raise SystemExit(f"Channel '{args.channel}' not found in channels.xlsx")
 
     for ch in channels:
         print(f"\nAuthenticating channel '{ch['id']}' ({ch['channel_name']})...")

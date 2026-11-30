@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from src.excel_config import append_history_row, load_channels_from_excel
 from src.script_generator import generate_episode_script
 from src.series_state import advance_series_state, load_channel_state
 from src.tts_captions import generate_voiceover_and_captions
@@ -29,8 +30,9 @@ def run_for_channel(channel_cfg: dict, dry_run: bool, skip_upload: bool) -> dict
     )
 
     audio_path, ass_path, duration = generate_voiceover_and_captions(
-        narration_script=episode_data["narration_script"],
-        voice=channel_cfg["voice"],
+        episode_data=episode_data,
+        narrator_voice=channel_cfg["voice"],
+        character_voices=channel_cfg.get("character_voices", []),
         caption_style=channel_cfg["caption_style"],
         work_dir=work_dir,
     )
@@ -47,7 +49,8 @@ def run_for_channel(channel_cfg: dict, dry_run: bool, skip_upload: bool) -> dict
 
     video_id = None
     publish_at = None
-    if not dry_run and not skip_upload:
+    should_publish = bool(channel_cfg.get("publish_to_youtube", True))
+    if not dry_run and not skip_upload and should_publish:
         video_id, publish_at = upload_and_schedule(channel_cfg, video_path, episode_data)
 
     advance_series_state(
@@ -58,21 +61,26 @@ def run_for_channel(channel_cfg: dict, dry_run: bool, skip_upload: bool) -> dict
         publish_at=publish_at,
     )
 
-    return {
+    result = {
         "channel_id": cid,
         "series_title": episode_data["series_title"],
+        "part_number": episode_data["part_number"],
+        "total_parts": episode_data["total_parts"],
         "part": f"{episode_data['part_number']}/{episode_data['total_parts']}",
         "youtube_title": episode_data["youtube_title"],
         "video_path": str(video_path),
         "video_id": video_id,
         "publish_at": publish_at,
+        "status": "ok",
     }
+    append_history_row(result)
+    return result
 
 
 def main() -> None:
     load_dotenv(ROOT_DIR / ".env")
     parser = argparse.ArgumentParser(
-        description="Multi-channel serialized AI YouTube Shorts generator & scheduler."
+        description="Multi-channel serialized AI YouTube Shorts generator & scheduler (Excel-driven)."
     )
     parser.add_argument("--channel", help="Run only a specific channel id (e.g. gym, anime).")
     parser.add_argument(
@@ -87,22 +95,28 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    cfg = json.loads((ROOT_DIR / "channels.json").read_text(encoding="utf-8"))
-    channels = [c for c in cfg["channels"] if c.get("enabled", True)]
+    all_channels = load_channels_from_excel()
+    channels = [c for c in all_channels if c.get("enabled", True)]
     if args.channel:
         channels = [c for c in channels if c["id"] == args.channel]
         if not channels:
-            raise SystemExit(f"Enabled channel '{args.channel}' not found in channels.json")
+            raise SystemExit(f"Enabled channel '{args.channel}' not found in channels.xlsx")
 
     results = []
     for ch in channels:
         print(f"=== Running pipeline for channel: {ch['id']} ({ch['channel_name']}) ===")
         try:
             res = run_for_channel(ch, dry_run=args.dry_run, skip_upload=args.skip_upload)
-            results.append({"status": "ok", **res})
+            results.append(res)
             print(f"[OK] {res['channel_id']}: {res['youtube_title']} -> {res['video_path']}")
         except Exception as exc:
-            results.append({"status": "error", "channel_id": ch["id"], "error": str(exc)})
+            err_res = {
+                "status": "error",
+                "channel_id": ch["id"],
+                "error": str(exc),
+            }
+            results.append(err_res)
+            append_history_row(err_res)
             print(f"[ERROR] {ch['id']}: {exc}")
 
     print("\nSummary:")

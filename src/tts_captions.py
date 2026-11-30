@@ -33,7 +33,7 @@ async def _synthesize_edge_tts(
     voice: str,
     audio_path: Path,
 ) -> list[dict[str, Any]]:
-    """Generate MP3 voiceover and capture word-level timestamps from edge-tts."""
+    """Generate MP3 voiceover for one line and capture word-level timestamps."""
     communicate = edge_tts.Communicate(text, voice)
     word_timings: list[dict[str, Any]] = []
 
@@ -53,6 +53,29 @@ async def _synthesize_edge_tts(
                 )
 
     return word_timings
+
+
+def get_media_duration(media_path: Path) -> float:
+    """Probe media duration in seconds using bundled FFmpeg."""
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    proc = subprocess.run(
+        [ffmpeg_exe, "-i", str(media_path)],
+        capture_output=True,
+        text=True,
+    )
+    for line in proc.stderr.splitlines():
+        if "Duration:" in line:
+            part = line.split("Duration:")[1].split(",")[0].strip()
+            h, m, s = part.split(":")
+            return int(h) * 3600 + int(m) * 60 + float(s)
+    return 15.0
+
+
+def _pick_voice(voice_slot: int, narrator_voice: str, character_voices: list[str]) -> str:
+    if voice_slot <= 0 or not character_voices:
+        return narrator_voice
+    idx = (voice_slot - 1) % len(character_voices)
+    return character_voices[idx]
 
 
 def _build_ass_subtitles(
@@ -85,7 +108,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines: list[str] = [header]
 
     if not word_timings:
-        # Fallback: split text evenly across duration
         words = fallback_text.split()
         chunk_size = 3
         chunks = [" ".join(words[i : i + chunk_size]) for i in range(0, len(words), chunk_size)]
@@ -108,34 +130,81 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ass_path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def get_media_duration(media_path: Path) -> float:
-    """Probe media duration in seconds using bundled FFmpeg."""
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    proc = subprocess.run(
-        [ffmpeg_exe, "-i", str(media_path)],
-        capture_output=True,
-        text=True,
-    )
-    for line in proc.stderr.splitlines():
-        if "Duration:" in line:
-            part = line.split("Duration:")[1].split(",")[0].strip()
-            h, m, s = part.split(":")
-            return int(h) * 3600 + int(m) * 60 + float(s)
-    return 15.0
-
-
 def generate_voiceover_and_captions(
-    narration_script: str,
-    voice: str,
+    episode_data: dict[str, Any],
+    narrator_voice: str,
+    character_voices: list[str],
     caption_style: dict[str, Any],
     work_dir: Path,
 ) -> tuple[Path, Path, float]:
-    """Synthesize voiceover MP3 and ASS captions; return (audio_path, ass_path, duration)."""
+    """Synthesize multi-voice story dialogue MP3s, concatenate them, and build ASS captions."""
     work_dir.mkdir(parents=True, exist_ok=True)
     audio_path = work_dir / "voiceover.mp3"
     ass_path = work_dir / "captions.ass"
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
-    word_timings = asyncio.run(_synthesize_edge_tts(narration_script, voice, audio_path))
-    duration = get_media_duration(audio_path)
-    _build_ass_subtitles(word_timings, narration_script, duration, caption_style, ass_path)
-    return audio_path, ass_path, duration
+    dialogue_lines = episode_data.get("dialogue_lines")
+    if not dialogue_lines:
+        dialogue_lines = [
+            {
+                "speaker": "Narrator",
+                "voice_slot": 0,
+                "text": episode_data.get("narration_script", ""),
+            }
+        ]
+
+    segment_files: list[Path] = []
+    all_word_timings: list[dict[str, Any]] = []
+    offset_sec = 0.0
+
+    for idx, line in enumerate(dialogue_lines):
+        text = str(line.get("text", "")).strip()
+        if not text:
+            continue
+        voice_slot = int(line.get("voice_slot", 0))
+        voice = _pick_voice(voice_slot, narrator_voice, character_voices)
+        seg_path = work_dir / f"voice_{idx}.mp3"
+
+        timings = asyncio.run(_synthesize_edge_tts(text, voice, seg_path))
+        seg_dur = get_media_duration(seg_path)
+        for t in timings:
+            all_word_timings.append(
+                {
+                    "text": t["text"],
+                    "start": t["start"] + offset_sec,
+                    "end": t["end"] + offset_sec,
+                }
+            )
+        offset_sec += seg_dur
+        segment_files.append(seg_path)
+
+    concat_audio = work_dir / "audio_concat.txt"
+    concat_audio.write_text(
+        "\n".join(f"file '{p.name}'" for p in segment_files),
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            concat_audio.name,
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            audio_path.name,
+        ],
+        cwd=work_dir,
+        check=True,
+        capture_output=True,
+    )
+
+    total_duration = get_media_duration(audio_path)
+    full_text = " ".join(str(line.get("text", "")) for line in dialogue_lines)
+    _build_ass_subtitles(all_word_timings, full_text, total_duration, caption_style, ass_path)
+    return audio_path, ass_path, total_duration
