@@ -47,9 +47,9 @@ def _render_watermarked_long(src_video: Path, wm_path: Path, out_path: Path) -> 
             "-c:v",
             "libx264",
             "-preset",
-            "medium",
+            "veryfast",
             "-crf",
-            "20",
+            "21",
             "-c:a",
             "aac",
             "-b:a",
@@ -98,9 +98,9 @@ def _render_watermarked_short_part(
             "-c:v",
             "libx264",
             "-preset",
-            "medium",
+            "veryfast",
             "-crf",
-            "20",
+            "21",
             "-c:a",
             "aac",
             "-b:a",
@@ -124,8 +124,9 @@ def main() -> None:
         required=True,
         help="Start publish date/time in channel timezone, e.g. '2026-12-01 09:00'.",
     )
-    parser.add_argument("--part-duration", type=float, default=58.0, help="Seconds per Short part (default: 58).")
+    parser.add_argument("--part-duration", type=float, default=178.0, help="Seconds per Short part (default: 178, max 180).")
     parser.add_argument("--interval-hours", type=float, default=12.0, help="Hours between parts (default: 12).")
+    parser.add_argument("--start-part", type=int, default=1, help="Resume from a specific Short part number (default: 1).")
     parser.add_argument("--skip-long", action="store_true", help="Skip uploading the main full-length video.")
     parser.add_argument("--dry-run", action="store_true", help="Render split parts + long video without uploading.")
     args = parser.parse_args()
@@ -149,7 +150,7 @@ def main() -> None:
     wm_text = ch.get("watermark_text") or f"{ch['id'].upper()} BRO"
     wm_path = build_watermark_png(wm_text, work_dir / "watermark.png")
     total_dur = get_media_duration(src_video)
-    part_dur = min(59.0, max(15.0, args.part_duration))
+    part_dur = min(180.0, max(15.0, args.part_duration))
     num_parts = max(1, math.ceil(total_dur / part_dur))
 
     # 1. Upload main full-length video at start_date
@@ -182,7 +183,7 @@ def main() -> None:
         )
 
     # 2. Split into Shorts parts and schedule every interval_hours (default 12h)
-    for idx in range(num_parts):
+    for idx in range(max(0, args.start_part - 1), num_parts):
         part_num = idx + 1
         start_sec = idx * part_dur
         seg_dur = min(part_dur, total_dur - start_sec)
