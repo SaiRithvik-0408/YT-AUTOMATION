@@ -153,7 +153,14 @@ Requirements:
 """
 
     primary_model = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
-    fallback_models = [primary_model, "gemini-3.7-flash", "gemini-3.6-flash", "gemini-2.5-flash"]
+    fallback_models = [
+        primary_model,
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
+    ]
     tried = []
     response = None
     last_exc: Exception | None = None

@@ -29,7 +29,8 @@ def authenticate_channel(channel_cfg: dict[str, Any], interactive: bool = True) 
     token_path = _resolve_token_path(channel_cfg)
     creds = None
     if token_path.exists():
-        creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
+        # Load with the token's own saved scopes so older tokens refresh without invalid_scope
+        creds = Credentials.from_authorized_user_file(str(token_path))
 
     if creds and creds.valid:
         return creds
