@@ -14,7 +14,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    channels = [c for c in load_channels_from_excel() if c.get("enabled", True)]
+    channels = load_channels_from_excel()
     if args.channel:
         channels = [c for c in channels if c["id"] == args.channel]
         if not channels:

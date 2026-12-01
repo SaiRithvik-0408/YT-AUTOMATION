@@ -105,7 +105,7 @@ DEFAULT_ROWS = [
     ],
     [
         "spiritual",
-        False,
+        True,
         True,
         "Inner Stillness",
         "Ancient wisdom, mindfulness parables, Stoic and Eastern philosophy told as master-student dialogues",
@@ -157,7 +157,7 @@ DEFAULT_ROWS = [
     ],
     [
         "cooking",
-        False,
+        True,
         True,
         "Flavor & Flame",
         "Quick high-protein recipes, street food secrets, and step-by-step cooking guides",
