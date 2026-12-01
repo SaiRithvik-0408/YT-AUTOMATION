@@ -131,7 +131,7 @@ DEFAULT_ROWS = [
     ],
     [
         "news",
-        False,
+        True,
         True,
         "Daily Pulse",
         "Developing global tech, AI, and world news explained as a connected multi-day story arc",
